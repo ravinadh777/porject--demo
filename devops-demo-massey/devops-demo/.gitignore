@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Build outputs
+frontend/build/
+*.egg-info/
+dist/
+*.log
+
+# Coverage
+coverage/
+.coverage
+*.lcov
+coverage.xml
+htmlcov/
+
+# Environment
+.env
+.env.local
+.env.production
+
+# Docker
+.docker/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Secrets
+*.pem
+*.key
+id_rsa
+id_ed25519

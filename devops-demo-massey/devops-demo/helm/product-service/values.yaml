@@ -1,0 +1,71 @@
+replicaCount: 2
+
+image:
+  repository: massey/product-service
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+fullnameOverride: "product-service"
+
+service:
+  type: ClusterIP
+  port: 5002
+  targetPort: 5002
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+  hosts:
+    - host: ""
+      paths:
+        - path: /api/products(/|$)(.*)
+          pathType: ImplementationSpecific
+  tls: []
+
+resources:
+  limits:
+    cpu: 300m
+    memory: 256Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 5002
+  initialDelaySeconds: 20
+  periodSeconds: 30
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: 5002
+  initialDelaySeconds: 10
+  periodSeconds: 10
+
+env:
+  - name: PORT
+    value: "5002"
+  - name: MONGO_URI
+    valueFrom:
+      secretKeyRef:
+        name: mongodb-secret
+        key: uri
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "5002"
+  prometheus.io/path: "/metrics"
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
