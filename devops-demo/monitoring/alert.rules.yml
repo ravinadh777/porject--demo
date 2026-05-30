@@ -1,0 +1,164 @@
+groups:
+
+  # ─── EC2 / Host Alerts ──────────────────────────────────────────────────
+  - name: host_alerts
+    rules:
+
+      - alert: HighCPUUsage
+        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 2m
+        labels:
+          severity: critical
+          team: devops
+        annotations:
+          summary: "🔥 High CPU on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | printf \"%.1f\" }}% on {{ $labels.instance }} for more than 2 minutes."
+          runbook: "Check top processes with: docker exec devops-demo-node-exporter top"
+
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 2m
+        labels:
+          severity: warning
+          team: devops
+        annotations:
+          summary: "⚠️ High Memory Usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value | printf \"%.1f\" }}% on {{ $labels.instance }}."
+
+      - alert: CriticalMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 95
+        for: 1m
+        labels:
+          severity: critical
+          team: devops
+        annotations:
+          summary: "🚨 Critical Memory Usage on {{ $labels.instance }}"
+          description: "Memory usage is {{ $value | printf \"%.1f\" }}% - server may OOM soon."
+
+      - alert: HighDiskUsage
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|aufs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|aufs"})) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+          team: devops
+        annotations:
+          summary: "💾 Disk Usage > 90% on {{ $labels.instance }}"
+          description: "Disk usage is {{ $value | printf \"%.1f\" }}% on mount {{ $labels.mountpoint }}."
+
+      - alert: HighDiskUsageWarning
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|aufs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|aufs"})) * 100 > 75
+        for: 10m
+        labels:
+          severity: warning
+          team: devops
+        annotations:
+          summary: "💾 Disk Usage > 75% on {{ $labels.instance }}"
+          description: "Disk usage is {{ $value | printf \"%.1f\" }}% — consider cleanup."
+
+      - alert: HighNetworkTraffic
+        expr: irate(node_network_receive_bytes_total{device!="lo"}[5m]) > 100000000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "📶 High Network Traffic on {{ $labels.instance }}"
+          description: "Receiving more than 100MB/s on {{ $labels.device }}."
+
+  # ─── Container Alerts ───────────────────────────────────────────────────
+  - name: container_alerts
+    rules:
+
+      - alert: ContainerDown
+        expr: absent(container_last_seen{name=~"devops-demo-(user-service|product-service|frontend|nginx)"})
+        for: 1m
+        labels:
+          severity: critical
+          team: devops
+        annotations:
+          summary: "🐳 Container {{ $labels.name }} is DOWN"
+          description: "Container {{ $labels.name }} has been down for more than 1 minute."
+
+      - alert: ContainerHighCPU
+        expr: rate(container_cpu_usage_seconds_total{name=~"devops-demo-.*"}[5m]) * 100 > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} CPU > 80%"
+          description: "Container {{ $labels.name }} CPU is {{ $value | printf \"%.1f\" }}%."
+
+      - alert: ContainerHighMemory
+        expr: (container_memory_usage_bytes{name=~"devops-demo-.*"} / container_spec_memory_limit_bytes{name=~"devops-demo-.*"}) * 100 > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} Memory > 80%"
+          description: "Container {{ $labels.name }} memory is {{ $value | printf \"%.1f\" }}% of its limit."
+
+      - alert: ContainerRestarting
+        expr: increase(container_last_seen{name=~"devops-demo-.*"}[15m]) < 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is restarting"
+          description: "Container {{ $labels.name }} appears to have restarted."
+
+  # ─── Application / API Alerts ────────────────────────────────────────────
+  - name: application_alerts
+    rules:
+
+      - alert: UserServiceDown
+        expr: up{job="user-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: user-service
+        annotations:
+          summary: "🚨 User Service is DOWN"
+          description: "The User Service (Node.js) has been unreachable for more than 1 minute."
+
+      - alert: ProductServiceDown
+        expr: up{job="product-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: product-service
+        annotations:
+          summary: "🚨 Product Service is DOWN"
+          description: "The Product Service (Flask) has been unreachable for more than 1 minute."
+
+      - alert: HighAPIErrorRate
+        expr: |
+          rate(user_service_http_requests_total{status_code=~"5.."}[5m])
+          / rate(user_service_http_requests_total[5m]) * 100 > 10
+        for: 2m
+        labels:
+          severity: warning
+          service: user-service
+        annotations:
+          summary: "⚠️ User Service Error Rate > 10%"
+          description: "Error rate is {{ $value | printf \"%.1f\" }}% on user-service."
+
+      - alert: HighAPILatency
+        expr: histogram_quantile(0.95, rate(user_service_http_request_duration_seconds_bucket[5m])) > 2
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "🐌 High API Latency on user-service"
+          description: "P95 latency is {{ $value | printf \"%.2f\" }}s (threshold: 2s)."
+
+  # ─── Prometheus Self-Health ──────────────────────────────────────────────
+  - name: prometheus_alerts
+    rules:
+
+      - alert: PrometheusConfigReloadFailed
+        expr: prometheus_config_last_reload_successful == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus config reload failed"
+          description: "Prometheus failed to reload its configuration."

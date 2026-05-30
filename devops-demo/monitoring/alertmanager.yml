@@ -1,0 +1,95 @@
+global:
+  resolve_timeout: 5m
+  # SMTP config - replace with your email settings
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_from: 'alerts@yourdomain.com'
+  smtp_auth_username: 'alerts@yourdomain.com'
+  smtp_auth_password: 'your-app-password'
+  smtp_require_tls: true
+
+# ─── Templates ───────────────────────────────────────────────────────────────
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'
+
+# ─── Route Tree ──────────────────────────────────────────────────────────────
+route:
+  group_by: ['alertname', 'severity', 'service']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: 'default-receiver'
+
+  routes:
+    # Critical alerts → immediate notification
+    - match:
+        severity: critical
+      receiver: 'critical-receiver'
+      group_wait: 10s
+      repeat_interval: 1h
+
+    # Container down → critical path
+    - match:
+        alertname: ContainerDown
+      receiver: 'critical-receiver'
+      group_wait: 10s
+
+    # Application down
+    - match_re:
+        alertname: '(UserServiceDown|ProductServiceDown)'
+      receiver: 'critical-receiver'
+      group_wait: 10s
+
+    # Warning alerts → standard
+    - match:
+        severity: warning
+      receiver: 'warning-receiver'
+      repeat_interval: 8h
+
+# ─── Receivers ───────────────────────────────────────────────────────────────
+receivers:
+
+  - name: 'default-receiver'
+    email_configs:
+      - to: 'devops-team@yourdomain.com'
+        subject: '[DevOps Demo] {{ .GroupLabels.alertname }}'
+        html: |
+          <b>Alert:</b> {{ .GroupLabels.alertname }}<br/>
+          <b>Severity:</b> {{ .GroupLabels.severity }}<br/>
+          {{ range .Alerts }}
+          <p>{{ .Annotations.summary }}<br/>{{ .Annotations.description }}</p>
+          {{ end }}
+        send_resolved: true
+
+  - name: 'critical-receiver'
+    email_configs:
+      - to: 'devops-team@yourdomain.com'
+        subject: '🚨 CRITICAL: {{ .GroupLabels.alertname }}'
+        html: |
+          <b style="color:red">CRITICAL ALERT</b><br/>
+          <b>Alert:</b> {{ .GroupLabels.alertname }}<br/>
+          {{ range .Alerts }}
+          <p>{{ .Annotations.summary }}<br/>{{ .Annotations.description }}</p>
+          {{ end }}
+        send_resolved: true
+    # Uncomment and configure for Slack:
+    # slack_configs:
+    #   - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+    #     channel: '#devops-alerts'
+    #     title: '🚨 CRITICAL: {{ .GroupLabels.alertname }}'
+    #     text: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+    #     send_resolved: true
+
+  - name: 'warning-receiver'
+    email_configs:
+      - to: 'devops-team@yourdomain.com'
+        subject: '⚠️ Warning: {{ .GroupLabels.alertname }}'
+        send_resolved: true
+
+# ─── Inhibit Rules ───────────────────────────────────────────────────────────
+inhibit_rules:
+  # If a service is down, suppress its high-latency/error-rate warnings
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['service']
